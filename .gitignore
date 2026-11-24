@@ -27,3 +27,16 @@ Thumbs.db
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# Local database backup snapshots
+/collabry_before_admin_permissions.sql
+/collabry_before_project_roles.sql
+/collabry_before_stale_membership_cleanup.sql
+/collabry_before_task_assignment_migration.sql
+
+# Generated project structure snapshot
+/project-structure.txt
+
+# Local development reference files
+/project-structure.txt
+/frontend/src/PROJECT_HANDOFF.md

@@ -14,5 +14,9 @@
     "build": "npm run build --workspace=frontend && npm run build --workspace=backend",
     "lint": "npm run lint --workspace=frontend && npm run lint --workspace=backend",
     "test:backend": "npm run test --workspace=backend"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true
   }
+ 
 }
