@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -63,6 +64,7 @@ interface WorkspaceTask extends Task {
   projectName: string;
   projectMembers: TaskModalMember[];
   canEdit: boolean;
+  canUpdateStatus: boolean;
   canDelete: boolean;
 }
 
@@ -738,31 +740,92 @@ function TasksPage() {
               getProject(project.id),
               getTasks(project.id),
               project.workspaceId != null
-                ? getWorkspaceMembers(project.workspaceId)
+                ? getWorkspaceMembers(project.workspaceId).catch((error) => {
+                    console.error(
+                      `Failed to load workspace members for project ${project.id}:`,
+                      error,
+                    );
+
+                    return { members: [] };
+                  })
                 : Promise.resolve({ members: [] }),
             ]);
 
+          const apiProjectMembers = projectDetails.projectMembers ?? [];
+
+          const workspaceMembers = Array.isArray(workspaceMembersResponse)
+            ? workspaceMembersResponse
+            : workspaceMembersResponse?.members ?? [];
+
+          // Build project members from the project response first.
+          // If it is empty, resolve project.members using workspace members.
           const projectMembers: TaskModalMember[] =
-            projectDetails.projectMembers.map((member) => ({
-              userId: member.userId,
-              name: member.user.name,
-            }));
+            apiProjectMembers.length > 0
+              ? apiProjectMembers
+                  .map((member) => {
+                    const workspaceMember = workspaceMembers.find(
+                      (workspaceMember) =>
+                        Number(workspaceMember.userId) ===
+                        Number(member.userId),
+                    );
+
+                    return {
+                      userId: Number(member.userId),
+                      name:
+                        workspaceMember?.name ??
+                        member.user?.name ??
+                        `Member ${member.userId}`,
+                    };
+                  })
+                  .filter((member) =>
+                    Number.isFinite(member.userId),
+                  )
+              : (project.members ?? [])
+                  .map((projectMember) => {
+                    const matchingMember = workspaceMembers.find(
+                      (workspaceMember) =>
+                        String(workspaceMember.userId) ===
+                          String(projectMember) ||
+                        workspaceMember.name === String(projectMember) ||
+                        workspaceMember.email === String(projectMember),
+                    );
+
+                    if (!matchingMember) return null;
+
+                    return {
+                      userId: Number(matchingMember.userId),
+                      name: matchingMember.name,
+                    };
+                  })
+                  .filter(
+                    (member): member is TaskModalMember =>
+                      member !== null &&
+                      Number.isFinite(member.userId),
+                  );
 
           const currentProjectMember =
-            projectDetails.projectMembers.find(
-              (member) =>
-                Number(member.userId) === Number(currentUserId),
-            );
+            currentUserId == null
+              ? undefined
+              : apiProjectMembers.find(
+                  (member) =>
+                    Number(member.userId) === Number(currentUserId),
+                );
 
           const isWorkspaceAdmin =
-            workspaceMembersResponse.members.some(
+            currentUserId != null &&
+            workspaceMembers.some(
               (member) =>
                 Number(member.userId) === Number(currentUserId) &&
                 member.role === 'ADMIN',
             );
 
+          const isProjectLead =
+            currentUserId != null &&
+            projectDetails.leadId != null &&
+            Number(projectDetails.leadId) === Number(currentUserId);
+
           const isTeamLead =
-            Number(projectDetails.leadId) === Number(currentUserId) ||
+            isProjectLead ||
             currentProjectMember?.role === 'TEAM_LEAD';
 
           const canManageTasks = isWorkspaceAdmin || isTeamLead;
@@ -800,9 +863,12 @@ function TasksPage() {
           projectTasks.map((apiTask: ApiTask) => {
             const isAssignedToCurrentUser =
               currentUserId != null &&
+              apiTask.assigneeId != null &&
               Number(apiTask.assigneeId) === Number(currentUserId);
 
-            const canEdit =
+            const canEdit = canManageTasks;
+
+            const canUpdateStatus =
               canManageTasks ||
               (projectMemberRole === 'MEMBER' &&
                 isAssignedToCurrentUser);
@@ -813,6 +879,7 @@ function TasksPage() {
               projectName: project.name,
               projectMembers,
               canEdit,
+              canUpdateStatus,
               canDelete: canManageTasks,
             };
           }),
@@ -848,7 +915,9 @@ function TasksPage() {
     if (currentUserId == null) return [];
 
     return tasks.filter(
-      (task) => task.assigneeId === currentUserId,
+      (task) =>
+        task.assigneeId != null &&
+        Number(task.assigneeId) === Number(currentUserId),
     );
   }, [tasks, currentUserId]);
 
@@ -1006,7 +1075,17 @@ function TasksPage() {
     task: WorkspaceTask,
     changes: Partial<TaskPayload>,
   ) => {
-    if (!task.canEdit) return;
+    const changedFields = Object.keys(changes);
+
+    const isStatusOnlyUpdate =
+      changedFields.length === 1 &&
+      changes.status !== undefined;
+
+    const hasPermission =
+      task.canEdit ||
+      (task.canUpdateStatus && isStatusOnlyUpdate);
+
+    if (!hasPermission) return;
 
     const taskKey = getTaskKey(task);
 
@@ -1032,6 +1111,7 @@ function TasksPage() {
                 projectName: task.projectName,
                 projectMembers: task.projectMembers,
                 canEdit: task.canEdit,
+                canUpdateStatus: task.canUpdateStatus,
                 canDelete: task.canDelete,
               }
             : currentTask,
@@ -1077,9 +1157,6 @@ function TasksPage() {
     }
   };
 
-  // Summary cards act as quick filters.
-  // Clear the other filters so the selected status is not hidden
-  // by an existing search, project, or priority filter.
   const handleSummaryCardClick = (filterValue: StatusFilter) => {
     setStatusFilter(filterValue);
     setSearchTerm('');
@@ -1535,7 +1612,7 @@ function TasksPage() {
                         {task.title}
                       </h3>
 
-                      {task.canEdit ? (
+                      {task.canUpdateStatus ? (
                         <QuickSelect
                           type="status"
                           label={`Change status of ${task.title}`}

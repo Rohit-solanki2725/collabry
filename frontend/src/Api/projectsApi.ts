@@ -51,29 +51,42 @@ export interface ProjectPayload {
   status?: string;
 }
 
-// Retrieve all projects
-export function getProjects(): Promise<ApiProject[]> {
-  return apiRequest<ApiProject[]>('/projects');
+function mapProjectPayload(projectData: Partial<ProjectPayload>) {
+  const { memberIds, ...rest } = projectData;
+
+  return {
+    ...rest,
+    ...(memberIds !== undefined ? { members: memberIds } : {}),
+  };
 }
 
-// Retrieve one project
+// Retrieve projects belonging to a workspace.
+export function getProjects(
+  workspaceId: number,
+): Promise<ApiProject[]> {
+  return apiRequest<ApiProject[]>(
+    `/projects/?workspaceId=${encodeURIComponent(workspaceId)}`,
+  );
+}
+
+// Retrieve one project.
 export function getProject(id: number | string): Promise<ApiProject> {
   return apiRequest<ApiProject>(
     `/projects/${encodeURIComponent(id)}`,
   );
 }
 
-// Create a project
+// Create a project.
 export function createProject(
   projectData: ProjectPayload,
 ): Promise<ApiProject> {
-  return apiRequest<ApiProject>('/projects', {
+  return apiRequest<ApiProject>('/projects/', {
     method: 'POST',
-    body: JSON.stringify(projectData),
+    body: JSON.stringify(mapProjectPayload(projectData)),
   });
 }
 
-// Update a project
+// Update a project.
 export function updateProject(
   id: number | string,
   projectData: Partial<ProjectPayload>,
@@ -81,13 +94,13 @@ export function updateProject(
   return apiRequest<ApiProject>(
     `/projects/${encodeURIComponent(id)}`,
     {
-      method: 'PATCH',
-      body: JSON.stringify(projectData),
+      method: 'PUT',
+      body: JSON.stringify(mapProjectPayload(projectData)),
     },
   );
 }
 
-// Delete a project
+// Delete a project.
 export function deleteProject(
   id: number | string,
 ): Promise<{ message: string }> {

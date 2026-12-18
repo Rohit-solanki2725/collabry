@@ -38,12 +38,12 @@ export interface TaskProgress {
   progress: number;
 }
 
-// Retrieve all tasks for a project
+// Retrieve all tasks belonging to a project
 export function getTasks(
   projectId: number | string,
 ): Promise<ApiTask[]> {
   return apiRequest<ApiTask[]>(
-    `/projects/${encodeURIComponent(projectId)}/tasks`,
+    `/tasks/project/${encodeURIComponent(projectId)}`,
   );
 }
 
@@ -53,7 +53,7 @@ export function getTask(
   taskId: number | string,
 ): Promise<ApiTask> {
   return apiRequest<ApiTask>(
-    `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
+    `/tasks/${encodeURIComponent(taskId)}`,
   );
 }
 
@@ -62,13 +62,13 @@ export function createTask(
   projectId: number | string,
   taskData: TaskPayload,
 ): Promise<ApiTask> {
-  return apiRequest<ApiTask>(
-    `/projects/${encodeURIComponent(projectId)}/tasks`,
-    {
-      method: 'POST',
-      body: JSON.stringify(taskData),
-    },
-  );
+  return apiRequest<ApiTask>('/tasks/', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...taskData,
+      projectId: Number(projectId),
+    }),
+  });
 }
 
 // Update a task
@@ -78,9 +78,9 @@ export function updateTask(
   taskData: Partial<TaskPayload>,
 ): Promise<ApiTask> {
   return apiRequest<ApiTask>(
-    `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
+    `/tasks/${encodeURIComponent(taskId)}`,
     {
-      method: 'PATCH',
+      method: 'PUT',
       body: JSON.stringify(taskData),
     },
   );
@@ -92,18 +92,34 @@ export function deleteTask(
   taskId: number | string,
 ): Promise<{ message: string }> {
   return apiRequest<{ message: string }>(
-    `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
+    `/tasks/${encodeURIComponent(taskId)}`,
     {
       method: 'DELETE',
     },
   );
 }
 
-// Retrieve task progress for a project
-export function getTaskProgress(
+// Calculate task progress from the project's task list
+export async function getTaskProgress(
   projectId: number | string,
 ): Promise<TaskProgress> {
-  return apiRequest<TaskProgress>(
-    `/projects/${encodeURIComponent(projectId)}/tasks/progress`,
-  );
+  const tasks = await getTasks(projectId);
+
+  const totalTasks = tasks.length;
+
+  const completedTasks = tasks.filter(
+    (task) => task.status === 'Completed',
+  ).length;
+
+  const progress =
+    totalTasks > 0
+      ? Math.round((completedTasks / totalTasks) * 100)
+      : 0;
+
+  return {
+    projectId: Number(projectId),
+    totalTasks,
+    completedTasks,
+    progress,
+  };
 }

@@ -54,26 +54,55 @@ function TaskModal({
   const [formData, setFormData] =
     useState<TaskFormData>(initialFormData);
 
-  // Populate the form when creating or editing a task.
+  // Populate the form whenever a task is opened for editing.
   useEffect(() => {
     if (!isOpen) return;
 
-    if (task) {
-      setFormData({
-        title: task.title,
-        description: task.description,
-        status: task.status,
-        priority: task.priority,
-        assigneeId:
-          task.assigneeId !== null
-            ? String(task.assigneeId)
-            : '',
-        dueDate: task.dueDate ?? '',
-      });
-    } else {
+    if (!task) {
       setFormData(initialFormData);
+      return;
     }
+
+    const existingAssigneeId =
+      task.assigneeId !== null &&
+      task.assigneeId !== undefined
+        ? String(task.assigneeId)
+        : '';
+
+    setFormData({
+      title: task.title ?? '',
+      description: task.description ?? '',
+      status: task.status,
+      priority: task.priority,
+      assigneeId: existingAssigneeId,
+      dueDate: task.dueDate ?? '',
+    });
   }, [isOpen, task]);
+
+  // Synchronize the selected assignee when member data becomes available.
+  useEffect(() => {
+    if (!isOpen || !task) return;
+
+    const currentAssigneeId =
+      task.assigneeId !== null &&
+      task.assigneeId !== undefined
+        ? String(task.assigneeId)
+        : '';
+
+    if (!currentAssigneeId) return;
+
+    const matchingMember = members.find(
+      (member) =>
+        String(member.userId) === currentAssigneeId,
+    );
+
+    if (matchingMember) {
+      setFormData((current) => ({
+        ...current,
+        assigneeId: currentAssigneeId,
+      }));
+    }
+  }, [isOpen, task, members]);
 
   // Handle changes to individual form fields.
   const handleChange = (
@@ -265,11 +294,7 @@ function TaskModal({
                 }
                 className="w-full rounded-xl border border-gray-700 bg-gray-950 px-4 py-3 text-sm text-gray-100 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               >
-                <option value="">
-                  {task?.assignee && !task.assigneeId
-                    ? `Unassigned (legacy: ${task.assignee})`
-                    : 'Unassigned'}
-                </option>
+                <option value="">Unassigned</option>
 
                 {members.map((member) => (
                   <option

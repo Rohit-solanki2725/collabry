@@ -1,5 +1,5 @@
 
-const API_BASE_URL = 'http://localhost:3000';
+const API_BASE_URL = 'http://localhost:8000';
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -31,15 +31,15 @@ async function refreshAccessToken(): Promise<string | null> {
       return null;
     }
 
-    const data: { accessToken: string } = await response.json();
+    const data: { access_token: string } = await response.json();
 
-    if (!data.accessToken) {
+    if (!data.access_token) {
       return null;
     }
 
-    localStorage.setItem('collabry_access_token', data.accessToken);
+    localStorage.setItem('collabry_access_token', data.access_token);
 
-    return data.accessToken;
+    return data.access_token;
   } catch {
     return null;
   }
@@ -79,6 +79,44 @@ async function sendRequest(
   });
 }
 
+// Extract a readable error message from FastAPI responses.
+function getErrorMessage(errorData: unknown, statusCode: number): string {
+  let message = `Request failed with status ${statusCode}`;
+
+  if (!errorData || typeof errorData !== 'object') {
+    if (typeof errorData === 'string' && errorData.trim()) {
+      return errorData;
+    }
+
+    return message;
+  }
+
+  const data = errorData as {
+    detail?: unknown;
+    message?: unknown;
+  };
+
+  const apiMessage = data.detail ?? data.message;
+
+  if (Array.isArray(apiMessage)) {
+    return apiMessage
+      .map((error) => {
+        if (error && typeof error === 'object' && 'msg' in error) {
+          return String(error.msg);
+        }
+
+        return String(error);
+      })
+      .join(', ');
+  }
+
+  if (apiMessage) {
+    return String(apiMessage);
+  }
+
+  return message;
+}
+
 // Send an API request with authentication and automatic token refresh.
 export async function apiRequest<T>(
   endpoint: string,
@@ -107,25 +145,11 @@ export async function apiRequest<T>(
 
   // Handle API errors.
   if (!response.ok) {
-    let message = `Request failed with status ${response.status}`;
-
     const errorData = await parseResponseBody(response);
 
-    if (
-      errorData &&
-      typeof errorData === 'object' &&
-      'message' in errorData
-    ) {
-      const apiMessage = (errorData as { message: unknown }).message;
-
-      message = Array.isArray(apiMessage)
-        ? apiMessage.join(', ')
-        : String(apiMessage);
-    } else if (typeof errorData === 'string' && errorData.trim()) {
-      message = errorData;
-    }
-
-    throw new Error(message);
+    throw new Error(
+      getErrorMessage(errorData, response.status),
+    );
   }
 
   // Handle successful empty responses, such as DELETE or HTTP 204.

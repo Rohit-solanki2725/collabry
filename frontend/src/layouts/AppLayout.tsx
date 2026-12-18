@@ -63,11 +63,9 @@ function AppLayout() {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
-  const [isCreateWorkspaceOpen, setIsCreateWorkspaceOpen] =
-    useState(false);
+  const [isCreateWorkspaceOpen, setIsCreateWorkspaceOpen] = useState(false);
 
   const [projects, setProjects] = useState<Project[]>([]);
-
   const [workspaces, setWorkspaces] = useState<ApiWorkspace[]>([]);
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] =
@@ -85,15 +83,22 @@ function AppLayout() {
         : null;
     });
 
+  // Load projects only for the currently selected workspace.
   const refreshProjects = useCallback(async (): Promise<Project[]> => {
-    const apiProjects = await getProjects();
+    if (selectedWorkspaceId === null) {
+      setProjects([]);
+      return [];
+    }
+
+    const apiProjects = await getProjects(selectedWorkspaceId);
     const updatedProjects = apiProjects.map(mapApiProject);
 
     setProjects(updatedProjects);
 
     return updatedProjects;
-  }, []);
+  }, [selectedWorkspaceId]);
 
+  // Load workspaces and select a valid workspace.
   const refreshWorkspaces = useCallback(
     async (preferredWorkspaceId?: number): Promise<ApiWorkspace[]> => {
       const apiWorkspaces = await getWorkspaces();
@@ -110,11 +115,10 @@ function AppLayout() {
           return preferredWorkspaceId;
         }
 
-        const currentWorkspaceExists = apiWorkspaces.some(
-          (workspace) => workspace.id === currentId,
-        );
-
-        if (currentWorkspaceExists) {
+        if (
+          currentId !== null &&
+          apiWorkspaces.some((workspace) => workspace.id === currentId)
+        ) {
           return currentId;
         }
 
@@ -126,20 +130,11 @@ function AppLayout() {
     [],
   );
 
+  // Initial load: workspaces must load before projects.
   useEffect(() => {
     let isMounted = true;
 
-    const loadInitialData = async () => {
-      try {
-        await refreshProjects();
-      } catch (error) {
-        if (isMounted) {
-          console.error('Failed to load projects:', error);
-        }
-      }
-
-      if (!isMounted) return;
-
+    const loadWorkspaces = async () => {
       try {
         await refreshWorkspaces();
       } catch (error) {
@@ -149,14 +144,46 @@ function AppLayout() {
       }
     };
 
-    void loadInitialData();
+    void loadWorkspaces();
 
     return () => {
       isMounted = false;
     };
-  }, [refreshProjects, refreshWorkspaces]);
+  }, [refreshWorkspaces]);
 
-  // Keep the selected workspace when the page is refreshed.
+  // Fetch projects whenever the selected workspace changes.
+  useEffect(() => {
+    let isMounted = true;
+
+    setProjects([]);
+
+    if (selectedWorkspaceId === null) {
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    const loadProjects = async () => {
+      try {
+        await refreshProjects();
+      } catch (error) {
+        if (isMounted) {
+          console.error(
+            `Failed to load projects for workspace ${selectedWorkspaceId}:`,
+            error,
+          );
+        }
+      }
+    };
+
+    void loadProjects();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedWorkspaceId, refreshProjects]);
+
+  // Persist the selected workspace.
   useEffect(() => {
     if (selectedWorkspaceId !== null) {
       localStorage.setItem(
@@ -173,7 +200,6 @@ function AppLayout() {
       (workspace) => workspace.id === selectedWorkspaceId,
     ) ?? null;
 
-  // Only expose projects belonging to the selected workspace.
   const workspaceProjects =
     selectedWorkspaceId === null
       ? []
@@ -201,6 +227,15 @@ function AppLayout() {
     });
   };
 
+  const handleProjectCreated = (newProject: Project) => {
+    setProjects((currentProjects) => [
+      newProject,
+      ...currentProjects.filter(
+        (project) => project.id !== newProject.id,
+      ),
+    ]);
+  };
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -219,13 +254,6 @@ function AppLayout() {
 
   const closeCreateWorkspaceModal = () => {
     setIsCreateWorkspaceOpen(false);
-  };
-
-  const handleProjectCreated = (newProject: Project) => {
-    setProjects((currentProjects) => [
-      newProject,
-      ...currentProjects,
-    ]);
   };
 
   return (

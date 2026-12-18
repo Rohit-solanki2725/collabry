@@ -1,3 +1,4 @@
+
 import { apiRequest } from './apiClient';
 
 // Workspace member roles
@@ -18,7 +19,6 @@ export interface CreateWorkspacePayload {
 }
 
 // Response returned after creating a workspace
-// The backend returns the saved workspace entity.
 export interface CreateWorkspaceResponse {
   id: number;
   name: string;
@@ -27,17 +27,13 @@ export interface CreateWorkspaceResponse {
 
 // Individual workspace member
 export interface WorkspaceMember {
+  id: number;
   userId: number;
+  workspaceId: number;
   name: string;
   email: string;
   role: WorkspaceRole;
   joinedAt: string;
-}
-
-// Response containing all workspace members
-export interface WorkspaceMembersResponse {
-  workspaceId: number;
-  members: WorkspaceMember[];
 }
 
 // Response after adding a member
@@ -82,8 +78,8 @@ export function getWorkspaces(): Promise<ApiWorkspace[]> {
 // Get all members of a workspace
 export function getWorkspaceMembers(
   workspaceId: number | string,
-): Promise<WorkspaceMembersResponse> {
-  return apiRequest<WorkspaceMembersResponse>(
+): Promise<WorkspaceMember[]> {
+  return apiRequest<WorkspaceMember[]>(
     `/workspaces/${encodeURIComponent(workspaceId)}/members`,
   );
 }

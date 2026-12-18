@@ -1,3 +1,4 @@
+
 import {
   useEffect,
   useState,
@@ -43,6 +44,34 @@ const initialTaskStats: DashboardTaskStats = {
   completedTasks: 0,
   pendingTasks: 0,
   projects: {},
+}
+
+// Handles members returned as strings, numbers, or objects.
+function getMemberIdentifier(member: unknown): string | null {
+  if (typeof member === 'string' || typeof member === 'number') {
+    const value = String(member).trim()
+    return value.length > 0 ? value : null
+  }
+
+  if (member && typeof member === 'object') {
+    const memberData = member as Record<string, unknown>
+
+    const identifier =
+      memberData.userId ??
+      memberData.id ??
+      memberData.email ??
+      memberData.name
+
+    if (
+      typeof identifier === 'string' ||
+      typeof identifier === 'number'
+    ) {
+      const value = String(identifier).trim()
+      return value.length > 0 ? value : null
+    }
+  }
+
+  return null
 }
 
 function DashboardPage() {
@@ -141,14 +170,16 @@ function DashboardPage() {
   }, [projects])
 
   const activeProjects = projects.filter(
-    (project) => project.status.trim().toLowerCase() !== 'completed',
+    (project) =>
+      typeof project.status === 'string' &&
+      project.status.trim().toLowerCase() !== 'completed',
   ).length
 
   const teamMembers = new Set(
     projects.flatMap((project) =>
-      project.members
-        .map((member) => member.trim())
-        .filter((member) => member.length > 0),
+      (Array.isArray(project.members) ? project.members : [])
+        .map(getMemberIdentifier)
+        .filter((member): member is string => member !== null),
     ),
   ).size
 
@@ -337,7 +368,6 @@ function DashboardPage() {
 
         {/* Welcome section */}
         <section className="dashboard-section-enter relative isolate overflow-hidden rounded-[2rem] border border-emerald-200/80 bg-[radial-gradient(ellipse_at_78%_18%,rgba(16,185,129,0.16),transparent_34%),linear-gradient(120deg,#ffffff_0%,#f0fdf8_54%,#e6fffa_100%)] px-6 py-8 shadow-xl shadow-emerald-950/[0.06] [html[data-theme='dark']_&]:border-emerald-900/60 [html[data-theme='dark']_&]:bg-[radial-gradient(ellipse_at_78%_18%,rgba(16,185,129,0.18),transparent_34%),linear-gradient(120deg,#111827_0%,#102923_58%,#123b35_100%)] sm:px-9 sm:py-10 lg:px-12 lg:py-12">
-          {/* Decorative background layers */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full border border-emerald-300/30 [html[data-theme='dark']_&]:border-emerald-300/10"

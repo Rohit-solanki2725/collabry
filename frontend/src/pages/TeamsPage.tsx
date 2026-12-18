@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useOutletContext } from 'react-router-dom';
@@ -170,8 +171,11 @@ function TeamPage() {
       setError('');
 
       const response = await getWorkspaceMembers(selectedWorkspaceId);
-      setMembers(response.members);
+
+      // getWorkspaceMembers returns WorkspaceMember[] directly.
+      setMembers(Array.isArray(response) ? response : []);
     } catch (err) {
+      setMembers([]);
       setError(
         err instanceof Error ? err.message : 'Failed to load workspace members.',
       );

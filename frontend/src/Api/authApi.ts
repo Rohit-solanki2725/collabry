@@ -1,5 +1,5 @@
 
-const API_BASE_URL = 'http://localhost:3000';
+const API_BASE_URL = 'http://localhost:8000';
 
 // Data required for user registration
 export interface RegisterPayload {
@@ -15,24 +15,23 @@ export interface LoginPayload {
   password: string;
 }
 
-// User information returned by the backend
+// User information returned by FastAPI
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
 }
 
-// Registration response
+// Registration response from FastAPI
 export interface RegisterResponse {
   id: number;
   name: string;
   email: string;
-  createdAt: string;
 }
 
-// Login response
+// Login response from FastAPI
 export interface LoginResponse {
-  accessToken: string;
+  access_token: string;
   user: AuthUser;
 }
 
@@ -55,14 +54,21 @@ async function request<T>(
 
     try {
       const errorData = await response.json();
-      message = errorData.message ?? message;
+
+      const detail = errorData.detail ?? errorData.message;
+
+      if (Array.isArray(detail)) {
+        message = detail
+          .map((error) => error.msg ?? String(error))
+          .join(', ');
+      } else if (detail) {
+        message = String(detail);
+      }
     } catch {
       // Keep the default error message if the response isn't JSON.
     }
 
-    throw new Error(
-      Array.isArray(message) ? message.join(', ') : String(message),
-    );
+    throw new Error(message);
   }
 
   return response.json() as Promise<T>;
@@ -72,9 +78,11 @@ async function request<T>(
 export function registerUser(
   registerData: RegisterPayload,
 ): Promise<RegisterResponse> {
+  const { confirmPassword, ...userData } = registerData;
+
   return request<RegisterResponse>('/auth/register', {
     method: 'POST',
-    body: JSON.stringify(registerData),
+    body: JSON.stringify(userData),
   });
 }
 

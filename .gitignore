@@ -40,3 +40,12 @@ Thumbs.db
 # Local development reference files
 /project-structure.txt
 /frontend/src/PROJECT_HANDOFF.md
+# Python / FastAPI
+**/venv/
+**/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage

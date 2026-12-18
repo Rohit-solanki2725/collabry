@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
@@ -26,7 +25,7 @@ interface Notification {
   title: string;
   message: string;
   link: string | null;
-  metadata: Record<string, unknown> | null;
+  metadata_json?: Record<string, unknown> | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -77,7 +76,7 @@ function NotificationBell() {
     setError('');
 
     try {
-      const data = await apiRequest<Notification[]>('/notifications');
+      const data = await apiRequest<Notification[]>('/notifications/');
       setNotifications(data);
     } catch (err) {
       setError(

@@ -86,7 +86,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     localStorage.setItem(
       'collabry_access_token',
-      response.accessToken,
+      response.access_token,
     );
 
     localStorage.setItem(
@@ -94,7 +94,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       JSON.stringify(response.user),
     );
 
-    setToken(response.accessToken);
+    setToken(response.access_token);
     setUser(response.user);
   };
 

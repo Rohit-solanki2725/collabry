@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   NavLink,
@@ -69,6 +68,17 @@ interface EditFormData {
   memberIds: number[]
 }
 
+interface ProjectMemberDisplay {
+  key: string
+  name: string
+  email: string
+}
+
+interface TaskModalMember {
+  userId: number
+  name: string
+}
+
 function mapApiProject(
   apiProject: ApiProject,
   existingProject?: Project,
@@ -91,8 +101,18 @@ function mapApiProject(
     },
   }
 
-  const styles = priorityStyles[apiProject.priority] ??
-    priorityStyles.Medium
+  const styles =
+    priorityStyles[apiProject.priority] ?? priorityStyles.Medium
+
+  const projectMembers: string[] =
+    apiProject.projectMembers?.length
+      ? apiProject.projectMembers.map(
+          (member) =>
+            member.user?.name ?? `Member ${member.userId}`,
+        )
+      : Array.isArray(apiProject.members)
+        ? apiProject.members.map((member) => String(member))
+        : []
 
   return {
     id: String(apiProject.id),
@@ -101,9 +121,7 @@ function mapApiProject(
     startDate: apiProject.startDate ?? '',
     dueDate: apiProject.dueDate ?? '',
     priority: apiProject.priority,
-    members: apiProject.projectMembers?.length
-      ? apiProject.projectMembers.map((member) => member.user.name)
-      : apiProject.members ?? [],
+    members: projectMembers,
     visibility: apiProject.visibility,
     workspaceId: apiProject.workspaceId,
     progress: existingProject?.progress ?? 0,
@@ -131,7 +149,9 @@ function ProjectDetailsPage() {
   const { user } = useAuth()
 
   const [loadedProject, setLoadedProject] = useState<Project | null>(null)
-  const [loadedApiProject, setLoadedApiProject] = useState<ApiProject | null>(null)
+  const [loadedApiProject, setLoadedApiProject] =
+    useState<ApiProject | null>(null)
+
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
@@ -139,24 +159,24 @@ function ProjectDetailsPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [editError, setEditError] = useState('')
 
-  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMember[]>([])
+  const [workspaceMembers, setWorkspaceMembers] =
+    useState<WorkspaceMember[]>([])
+
   const [isMembersLoading, setIsMembersLoading] = useState(false)
   const [membersLoadError, setMembersLoadError] = useState('')
 
-  // null means the workspace role has not yet been verified.
-  const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState<boolean | null>(null)
+  const [isWorkspaceAdmin, setIsWorkspaceAdmin] =
+    useState<boolean | null>(null)
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
-  // Team Lead transfer state.
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
   const [selectedNewLeadId, setSelectedNewLeadId] = useState('')
   const [isTransferringLead, setIsTransferringLead] = useState(false)
   const [transferError, setTransferError] = useState('')
 
-  // Task management state.
   const [tasks, setTasks] = useState<Task[]>([])
   const [isTasksLoading, setIsTasksLoading] = useState(true)
   const [taskError, setTaskError] = useState('')
@@ -167,13 +187,121 @@ function ProjectDetailsPage() {
   const [updatingTaskId, setUpdatingTaskId] = useState<number | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null)
 
-  // Identifies the task opened from a notification.
-  const [highlightedTaskId, setHighlightedTaskId] = useState<number | null>(null)
+  const [highlightedTaskId, setHighlightedTaskId] =
+    useState<number | null>(null)
 
   const project =
     loadedProject ??
     projects.find((item) => String(item.id) === projectId) ??
     null
+
+  // Only non-viewer workspace members can be assigned to projects.
+  const eligibleWorkspaceMembers = workspaceMembers.filter(
+    (member) => member.role !== 'VIEWER',
+  )
+
+  // Resolve the current Team Lead using the workspace member list first.
+  const currentTeamLead = loadedApiProject?.projectMembers?.find(
+    (member) =>
+      loadedApiProject?.leadId != null &&
+      Number(member.userId) === Number(loadedApiProject.leadId),
+  )
+
+  const workspaceTeamLead = workspaceMembers.find(
+    (member) =>
+      loadedApiProject?.leadId != null &&
+      Number(member.userId) === Number(loadedApiProject.leadId),
+  )
+
+  const teamLeadName =
+    loadedApiProject?.lead?.name ??
+    workspaceTeamLead?.name ??
+    currentTeamLead?.user?.name ??
+    'Not assigned'
+
+  // Resolve project member IDs to workspace member names and emails.
+  const projectMemberDisplay: ProjectMemberDisplay[] = (() => {
+    if (loadedApiProject?.projectMembers?.length) {
+      return loadedApiProject.projectMembers.map((member) => {
+        const workspaceMember = workspaceMembers.find(
+          (workspaceMember) =>
+            Number(workspaceMember.userId) === Number(member.userId),
+        )
+
+        return {
+          key: String(member.userId),
+          name:
+            workspaceMember?.name ??
+            member.user?.name ??
+            `Member ${member.userId}`,
+          email: workspaceMember?.email ?? '',
+        }
+      })
+    }
+
+    return (project?.members ?? []).map((member, index) => {
+      const workspaceMember = workspaceMembers.find(
+        (workspaceMember) =>
+          Number(workspaceMember.userId) === Number(member),
+      )
+
+      return {
+        key: `${member}-${index}`,
+        name: workspaceMember?.name ?? String(member),
+        email: workspaceMember?.email ?? '',
+      }
+    })
+  })()
+
+  // Prepare the actual project members for both Create Task and Edit Task.
+  // First use projectMembers from the API, then fall back to the project
+  // member list and resolve those entries against workspaceMembers.
+  const taskModalMembers: TaskModalMember[] = (() => {
+    if (loadedApiProject?.projectMembers?.length) {
+      return loadedApiProject.projectMembers
+        .map((member) => {
+          const workspaceMember = workspaceMembers.find(
+            (workspaceMember) =>
+              Number(workspaceMember.userId) === Number(member.userId),
+          )
+
+          return {
+            userId: Number(member.userId),
+            name:
+              workspaceMember?.name ??
+              member.user?.name ??
+              `Member ${member.userId}`,
+          }
+        })
+        .filter(
+          (member) =>
+            Number.isSafeInteger(member.userId) && member.userId > 0,
+        )
+    }
+
+    const projectMemberValues = project?.members ?? []
+
+    return workspaceMembers
+      .filter((workspaceMember) =>
+        projectMemberValues.some((projectMember) => {
+          const value = String(projectMember).trim()
+
+          return (
+            Number(value) === Number(workspaceMember.userId) ||
+            value.toLowerCase() === workspaceMember.name.toLowerCase() ||
+            value.toLowerCase() === workspaceMember.email.toLowerCase()
+          )
+        }),
+      )
+      .map((workspaceMember) => ({
+        userId: Number(workspaceMember.userId),
+        name: workspaceMember.name,
+      }))
+      .filter(
+        (member) =>
+          Number.isSafeInteger(member.userId) && member.userId > 0,
+      )
+  })()
 
   const [formData, setFormData] = useState<EditFormData>({
     name: '',
@@ -186,38 +314,40 @@ function ProjectDetailsPage() {
     memberIds: [],
   })
 
-  // Determine the user's project role.
   const isProjectLead =
-    Boolean(user?.id) &&
-    Boolean(loadedApiProject?.leadId) &&
-    loadedApiProject?.leadId === user?.id
+    user?.id != null &&
+    loadedApiProject?.leadId != null &&
+    Number(loadedApiProject.leadId) === Number(user.id)
 
   const isProjectMember =
-    Boolean(user?.id) &&
-    Boolean(loadedApiProject?.projectMembers?.some(
-      (member) => member.userId === user?.id,
-    ))
+    user?.id != null &&
+    Boolean(
+      loadedApiProject?.projectMembers?.some(
+        (member) => Number(member.userId) === Number(user.id),
+      ),
+    )
 
   const canManageProject =
     isWorkspaceAdmin === true || isProjectLead
 
   const canManageTasks = canManageProject
 
-  // Only existing project members can become the replacement Team Lead.
   const eligibleTransferMembers =
     loadedApiProject?.projectMembers?.filter(
-      (member) => member.userId !== loadedApiProject.leadId,
+      (member) =>
+        Number(member.userId) !== Number(loadedApiProject.leadId),
     ) ?? []
 
-  // Check whether the logged-in user is an ADMIN of this project's workspace.
+  // Load workspace members and verify the current user's workspace role.
   useEffect(() => {
     let isMounted = true
 
     async function checkWorkspaceAdmin() {
       const workspaceId = loadedApiProject?.workspaceId
 
-      if (!workspaceId || !user?.id) {
+      if (!workspaceId || user?.id == null) {
         setIsWorkspaceAdmin(false)
+        setWorkspaceMembers([])
         return
       }
 
@@ -228,18 +358,22 @@ function ProjectDetailsPage() {
 
         if (!isMounted) return
 
-        const currentUserMembership = response.members.find(
-          (member) => member.userId === user.id,
+        setWorkspaceMembers(response)
+
+        const currentUserMembership = response.find(
+          (member: WorkspaceMember) =>
+            Number(member.userId) === Number(user.id),
         )
 
         setIsWorkspaceAdmin(
           currentUserMembership?.role === 'ADMIN',
         )
       } catch (error) {
-        console.error('Failed to check workspace role:', error)
+        console.error('Failed to load workspace members:', error)
 
         if (isMounted) {
           setIsWorkspaceAdmin(false)
+          setWorkspaceMembers([])
         }
       }
     }
@@ -251,7 +385,7 @@ function ProjectDetailsPage() {
     }
   }, [loadedApiProject?.workspaceId, user?.id])
 
-  // Keep the project progress summary in sync with its tasks.
+  // Keep project progress synchronized with its tasks.
   const updateProjectTaskProgress = useCallback((
     progress: number,
     completedTasks: number,
@@ -270,13 +404,15 @@ function ProjectDetailsPage() {
     if (setProjects && projectId) {
       setProjects((currentProjects) =>
         currentProjects.map((item) =>
-          String(item.id) === projectId ? updateProgress(item) : item,
+          String(item.id) === projectId
+            ? updateProgress(item)
+            : item,
         ),
       )
     }
   }, [projectId, setProjects])
 
-  // Reload tasks and their calculated progress after task operations.
+  // Reload tasks and progress after task operations.
   const refreshTaskData = useCallback(async () => {
     if (!projectId) return
 
@@ -299,7 +435,7 @@ function ProjectDetailsPage() {
     )
   }, [projectId, updateProjectTaskProgress])
 
-  // Fetch tasks whenever the selected project changes.
+  // Load tasks when the selected project changes.
   useEffect(() => {
     let isMounted = true
 
@@ -355,13 +491,16 @@ function ProjectDetailsPage() {
     }
   }, [projectId, updateProjectTaskProgress])
 
-  // Open and highlight the task requested by a notification URL.
+  // Highlight tasks opened from notification links.
   useEffect(() => {
     if (!taskIdFromUrl || isTasksLoading || taskError) return
 
     const requestedTaskId = Number(taskIdFromUrl)
 
-    if (!Number.isSafeInteger(requestedTaskId) || requestedTaskId <= 0) {
+    if (
+      !Number.isSafeInteger(requestedTaskId) ||
+      requestedTaskId <= 0
+    ) {
       return
     }
 
@@ -381,7 +520,6 @@ function ProjectDetailsPage() {
       })
   }, [taskIdFromUrl, isTasksLoading, taskError, tasks])
 
-  // Open the modal for creating a new task.
   const openCreateTaskModal = () => {
     if (!canManageTasks) return
 
@@ -390,7 +528,6 @@ function ProjectDetailsPage() {
     setIsTaskModalOpen(true)
   }
 
-  // Open the modal with the selected task's existing information.
   const openEditTaskModal = (task: Task) => {
     if (!canManageTasks) return
 
@@ -407,7 +544,6 @@ function ProjectDetailsPage() {
     setTaskModalError('')
   }
 
-  // Create a new task or update an existing task.
   const handleTaskSubmit = async (taskData: TaskPayload) => {
     if (!projectId || isTaskSaving || !canManageTasks) return
 
@@ -438,20 +574,22 @@ function ProjectDetailsPage() {
     }
   }
 
-  // A MEMBER may update only a task assigned to their own user account.
+  // A MEMBER may update only a task assigned to their own account.
   const canUpdateTaskStatus = (task: Task) => {
     if (canManageTasks) return true
 
-    if (!isProjectMember || !user?.id) return false
+    if (!isProjectMember || user?.id == null) return false
 
     const taskWithAssignee = task as Task & {
       assigneeId?: number | null
     }
 
-    return taskWithAssignee.assigneeId === user.id
+    return (
+      taskWithAssignee.assigneeId != null &&
+      Number(taskWithAssignee.assigneeId) === Number(user.id)
+    )
   }
 
-  // Update a task's status directly from the task list.
   const handleTaskStatusChange = async (
     task: Task,
     status: TaskStatus,
@@ -460,7 +598,9 @@ function ProjectDetailsPage() {
       !projectId ||
       updatingTaskId !== null ||
       !canUpdateTaskStatus(task)
-    ) return
+    ) {
+      return
+    }
 
     setUpdatingTaskId(task.id)
     setTaskError('')
@@ -481,9 +621,14 @@ function ProjectDetailsPage() {
     }
   }
 
-  // Delete a task after user confirmation.
   const handleDeleteTask = async (task: Task) => {
-    if (!projectId || deletingTaskId !== null || !canManageTasks) return
+    if (
+      !projectId ||
+      deletingTaskId !== null ||
+      !canManageTasks
+    ) {
+      return
+    }
 
     const confirmed = window.confirm(
       `Are you sure you want to delete "${task.title}"?`,
@@ -510,7 +655,7 @@ function ProjectDetailsPage() {
     }
   }
 
-  // Fetch the selected project directly from the backend.
+  // Fetch the selected project from the backend.
   useEffect(() => {
     let isMounted = true
 
@@ -526,6 +671,7 @@ function ProjectDetailsPage() {
       setLoadedProject(null)
       setLoadedApiProject(null)
       setIsWorkspaceAdmin(null)
+      setWorkspaceMembers([])
 
       try {
         const apiProject = await getProject(projectId)
@@ -595,7 +741,6 @@ function ProjectDetailsPage() {
     })
   }
 
-  // Open the dedicated Team Lead transfer modal.
   const openTransferModal = () => {
     if (!canManageProject || !loadedApiProject) return
 
@@ -619,7 +764,6 @@ function ProjectDetailsPage() {
     setTransferError('')
   }
 
-  // Transfer leadership using the existing project update API.
   const handleTransferTeamLead = async (
     event: FormEvent<HTMLFormElement>,
   ) => {
@@ -630,19 +774,21 @@ function ProjectDetailsPage() {
       !loadedApiProject ||
       !canManageProject ||
       isTransferringLead
-    ) return
+    ) {
+      return
+    }
 
     const newLeadId = Number(selectedNewLeadId)
 
     const selectedMember = loadedApiProject.projectMembers?.find(
-      (member) => member.userId === newLeadId,
+      (member) => Number(member.userId) === newLeadId,
     )
 
     if (
       !selectedNewLeadId ||
       !Number.isInteger(newLeadId) ||
       !selectedMember ||
-      newLeadId === loadedApiProject.leadId
+      newLeadId === Number(loadedApiProject.leadId)
     ) {
       setTransferError(
         'Please select an eligible existing project member.',
@@ -650,12 +796,10 @@ function ProjectDetailsPage() {
       return
     }
 
-    // Keep every existing project member. The backend changes only
-    // the leadership roles and preserves the other member roles.
     const existingMemberIds = [
       ...new Set(
         (loadedApiProject.projectMembers ?? []).map(
-          (member) => member.userId,
+          (member) => Number(member.userId),
         ),
       ),
     ]
@@ -713,7 +857,6 @@ function ProjectDetailsPage() {
     }
   }
 
-  // Fill the edit form and load eligible workspace members.
   const openEditModal = async () => {
     if (!canManageProject || !project || !loadedApiProject) return
 
@@ -724,9 +867,11 @@ function ProjectDetailsPage() {
       dueDate: project.dueDate,
       priority: project.priority,
       visibility: project.visibility,
-      leadId: loadedApiProject.leadId ? String(loadedApiProject.leadId) : '',
+      leadId: loadedApiProject.leadId != null
+        ? String(loadedApiProject.leadId)
+        : '',
       memberIds: (loadedApiProject.projectMembers ?? []).map(
-        (member) => member.userId,
+        (member) => Number(member.userId),
       ),
     })
 
@@ -737,14 +882,16 @@ function ProjectDetailsPage() {
 
     try {
       if (!loadedApiProject.workspaceId) {
-        throw new Error('This project is not associated with a workspace.')
+        throw new Error(
+          'This project is not associated with a workspace.',
+        )
       }
 
-      const response = await getWorkspaceMembers(loadedApiProject.workspaceId)
-
-      setWorkspaceMembers(
-        response.members.filter((member) => member.role !== 'VIEWER'),
+      const response = await getWorkspaceMembers(
+        loadedApiProject.workspaceId,
       )
+
+      setWorkspaceMembers(response)
     } catch (error) {
       console.error('Failed to load workspace members:', error)
 
@@ -758,14 +905,16 @@ function ProjectDetailsPage() {
     }
   }
 
-  // Add or remove a project member from the selected member IDs.
-  const handleProjectMemberToggle = (userId: number, checked: boolean) => {
+  const handleProjectMemberToggle = (
+    userId: number,
+    checked: boolean,
+  ) => {
     setFormData((current) => {
       const nextMemberIds = checked
         ? [...new Set([...current.memberIds, userId])]
         : current.memberIds.filter((id) => id !== userId)
 
-      if (!checked && current.leadId === String(userId)) {
+      if (!checked && Number(current.leadId) === Number(userId)) {
         return {
           ...current,
           memberIds: nextMemberIds,
@@ -797,7 +946,6 @@ function ProjectDetailsPage() {
     }))
   }
 
-  // Save edited project information and assignments to the database.
   const handleUpdateProject = async (
     event: FormEvent<HTMLFormElement>,
   ) => {
@@ -817,7 +965,9 @@ function ProjectDetailsPage() {
       formData.dueDate &&
       formData.dueDate < formData.startDate
     ) {
-      setEditError('Deadline cannot be earlier than the start date.')
+      setEditError(
+        'Deadline cannot be earlier than the start date.',
+      )
       return
     }
 
@@ -825,7 +975,9 @@ function ProjectDetailsPage() {
       formData.leadId &&
       !formData.memberIds.includes(Number(formData.leadId))
     ) {
-      setEditError('The selected Project Lead must also be a project member.')
+      setEditError(
+        'The selected Project Lead must also be a project member.',
+      )
       return
     }
 
@@ -843,7 +995,9 @@ function ProjectDetailsPage() {
       dueDate: formData.dueDate || null,
       priority: formData.priority,
       visibility: formData.visibility,
-      leadId: formData.leadId ? Number(formData.leadId) : null,
+      leadId: formData.leadId
+        ? Number(formData.leadId)
+        : null,
       memberIds: formData.memberIds,
     }
 
@@ -888,7 +1042,6 @@ function ProjectDetailsPage() {
     }
   }
 
-  // Only a verified workspace ADMIN can open project deletion confirmation.
   const openDeleteConfirmation = () => {
     if (isWorkspaceAdmin !== true) return
 
@@ -903,9 +1056,14 @@ function ProjectDetailsPage() {
     setDeleteError('')
   }
 
-  // Delete the project from the backend after confirmation.
   const handleDeleteProject = async () => {
-    if (!project || isDeleting || isWorkspaceAdmin !== true) return
+    if (
+      !project ||
+      isDeleting ||
+      isWorkspaceAdmin !== true
+    ) {
+      return
+    }
 
     setIsDeleting(true)
     setDeleteError('')
@@ -1045,7 +1203,6 @@ function ProjectDetailsPage() {
             </div>
           </div>
 
-          {/* Project information */}
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-xl border border-gray-800 bg-gray-950 p-4">
               <div className="flex items-center gap-2 text-sm text-gray-400">
@@ -1142,7 +1299,7 @@ function ProjectDetailsPage() {
           </div>
 
           <p className="mt-1 text-sm text-gray-400">
-            {project.members.length} selected member(s)
+            {projectMemberDisplay.length} selected member(s)
           </p>
 
           <div className="mt-4 rounded-xl border border-gray-800 bg-gray-950 p-3">
@@ -1151,26 +1308,46 @@ function ProjectDetailsPage() {
             </p>
 
             <p className="mt-1 text-sm font-semibold text-gray-200">
-              {loadedApiProject?.lead?.name ?? 'Not assigned'}
+              {teamLeadName}
             </p>
           </div>
 
-          <ul className="mt-5 space-y-3">
-            {project.members.map((member) => (
-              <li
-                key={member}
-                className="flex items-center gap-3"
-              >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-sm font-bold text-emerald-300">
-                  {member.charAt(0).toUpperCase()}
-                </div>
+          {workspaceMembers.length === 0 ? (
+            <p className="mt-4 text-sm text-gray-500">
+              {loadedApiProject?.workspaceId
+                ? 'Loading team members...'
+                : 'No workspace members available.'}
+            </p>
+          ) : projectMemberDisplay.length === 0 ? (
+            <p className="mt-4 text-sm text-gray-500">
+              No project members assigned.
+            </p>
+          ) : (
+            <ul className="mt-5 space-y-3">
+              {projectMemberDisplay.map((member) => (
+                <li
+                  key={member.key}
+                  className="flex min-w-0 items-center gap-3"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-sm font-bold text-emerald-300">
+                    {member.name.charAt(0).toUpperCase()}
+                  </div>
 
-                <span className="break-words text-sm font-medium text-gray-200">
-                  {member}
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-gray-200">
+                      {member.name}
+                    </p>
+
+                    {member.email && (
+                      <p className="break-all text-xs text-gray-500">
+                        {member.email}
+                      </p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 
@@ -1355,12 +1532,7 @@ function ProjectDetailsPage() {
         <TaskModal
           isOpen={isTaskModalOpen}
           task={selectedTask}
-          members={
-            loadedApiProject?.projectMembers.map((member) => ({
-              userId: member.userId,
-              name: member.user.name,
-            })) ?? []
-          }
+          members={taskModalMembers}
           isSaving={isTaskSaving}
           error={taskModalError}
           onClose={closeTaskModal}
@@ -1368,7 +1540,7 @@ function ProjectDetailsPage() {
         />
       )}
 
-      {/* Danger zone: visible only to verified Workspace ADMINs */}
+      {/* Danger zone: Workspace ADMIN only */}
       {isWorkspaceAdmin === true && (
         <section className="rounded-2xl border border-red-500/25 bg-gray-900 p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -1455,7 +1627,7 @@ function ProjectDetailsPage() {
               </p>
 
               <p className="mt-1 font-semibold text-gray-100">
-                {loadedApiProject?.lead?.name ?? 'Not assigned'}
+                {teamLeadName}
               </p>
             </div>
 
@@ -1485,14 +1657,23 @@ function ProjectDetailsPage() {
                   >
                     <option value="">Choose a project member</option>
 
-                    {eligibleTransferMembers.map((member) => (
-                      <option
-                        key={member.userId}
-                        value={member.userId}
-                      >
-                        {member.user.name}
-                      </option>
-                    ))}
+                    {eligibleTransferMembers.map((member) => {
+                      const workspaceMember = workspaceMembers.find(
+                        (workspaceMember) =>
+                          Number(workspaceMember.userId) === Number(member.userId),
+                      )
+
+                      return (
+                        <option
+                          key={member.userId}
+                          value={member.userId}
+                        >
+                          {workspaceMember?.name ??
+                            member.user?.name ??
+                            `Member ${member.userId}`}
+                        </option>
+                      )
+                    })}
                   </select>
 
                   <p className="mt-2 text-xs leading-5 text-gray-500">
@@ -1803,10 +1984,12 @@ function ProjectDetailsPage() {
                         ...current,
                         leadId: nextLeadId,
                         memberIds: nextLeadId
-                          ? [...new Set([
-                              ...current.memberIds,
-                              Number(nextLeadId),
-                            ])]
+                          ? [
+                              ...new Set([
+                                ...current.memberIds,
+                                Number(nextLeadId),
+                              ]),
+                            ]
                           : current.memberIds,
                       }))
                     }}
@@ -1814,7 +1997,7 @@ function ProjectDetailsPage() {
                   >
                     <option value="">No project lead</option>
 
-                    {workspaceMembers.map((member) => (
+                    {eligibleWorkspaceMembers.map((member) => (
                       <option key={member.userId} value={member.userId}>
                         {member.name} ({member.role})
                       </option>
@@ -1836,23 +2019,28 @@ function ProjectDetailsPage() {
                       <p className="text-sm text-gray-400">
                         Loading workspace members...
                       </p>
-                    ) : workspaceMembers.length === 0 ? (
+                    ) : eligibleWorkspaceMembers.length === 0 ? (
                       <p className="text-sm text-gray-400">
                         No eligible workspace members found.
                       </p>
                     ) : (
-                      workspaceMembers.map((member) => (
+                      eligibleWorkspaceMembers.map((member) => (
                         <label
                           key={member.userId}
                           className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-gray-200 hover:bg-gray-800"
                         >
                           <input
                             type="checkbox"
-                            checked={formData.memberIds.includes(member.userId)}
-                            disabled={isMembersLoading || Boolean(membersLoadError)}
+                            checked={formData.memberIds.some(
+                              (id) => Number(id) === Number(member.userId),
+                            )}
+                            disabled={
+                              isMembersLoading ||
+                              Boolean(membersLoadError)
+                            }
                             onChange={(event) =>
                               handleProjectMemberToggle(
-                                member.userId,
+                                Number(member.userId),
                                 event.target.checked,
                               )
                             }
@@ -1905,7 +2093,11 @@ function ProjectDetailsPage() {
 
                 <button
                   type="submit"
-                  disabled={isSaving || isMembersLoading || Boolean(membersLoadError)}
+                  disabled={
+                    isSaving ||
+                    isMembersLoading ||
+                    Boolean(membersLoadError)
+                  }
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-gray-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSaving ? (
